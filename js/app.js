@@ -90,10 +90,11 @@ const CBY = Object.fromEntries(CONCEPTS.map((c) => [c.id, c]));
 const hash = (t) => { let h = 5381; for (const ch of t) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
 const LISTS = (window.LISTS || []).map((l) => ({ ...l, d: CBY[l.c].d, g: l.g || CBY[l.c].g, ix: CBY[l.c].ix + 0.5, key: 'l:' + l.id }));
 const FACTS = (window.FACTS || []).map((f) => ({ ...f, d: CBY[f.c].d, g: f.g || CBY[f.c].g, ix: CBY[f.c].ix + 0.7, key: 'f:' + hash(f.q) }));
+const FIGS = (window.FIGS || []).map((f) => ({ ...f, d: CBY[f.c].d, g: f.g || CBY[f.c].g, ix: CBY[f.c].ix + 0.6, key: 'p:' + f.id }));
 const vakkenVan = (x) => ['cel', 'mic'].filter((v) => x.g.some((g) => G_ID[g].vak === v));
 const isShared = (x) => vakkenVan(x).length === 2;
 const BY_ID = Object.fromEntries(CONCEPTS.map((c) => [c.id, c]));
-const ITEMS = new Map([...CONCEPTS, ...LISTS, ...FACTS].map((x) => [x.key, x]));
+const ITEMS = new Map([...CONCEPTS, ...LISTS, ...FACTS, ...FIGS].map((x) => [x.key, x]));
 const TITLE_IDX = new Map();
 for (const c of CONCEPTS) { const k = norm(c.t); if (!TITLE_IDX.has(k)) TITLE_IDX.set(k, []); TITLE_IDX.get(k).push(c); }
 
@@ -167,7 +168,7 @@ function clozesFor(c) {
 /* ================= opslag ================= */
 const STORE_KEY = 'celtrainer-v1';
 const DEFAULT = () => ({
-  cards: {}, extra: {}, xp: 0, streak: 0, best: 0, lastDay: null, history: {}, badges: [],
+  cards: {}, extra: {}, fig: {}, xp: 0, streak: 0, best: 0, lastDay: null, history: {}, badges: [],
   records: { speed: 0, match: null }, sessions: 0,
   settings: { len: 15, newPer: 6, vak: 'all', off: [], exam: { cel: '', mic: '' }, sound: true, theme: 'auto', goal: 30 },
 });
@@ -366,6 +367,7 @@ const typeChip = (t) => `<span class="eyebrow">${esc(t)}</span>`;
 function chooseType(item) {
   const box = card(item.key).box, seen = card(item.key).seen;
   if (item.key.startsWith('f:')) return 'fact';
+  if (item.key.startsWith('p:')) return !seen ? 'figIntro' : box <= 1 ? 'figNaam' : pick(['figNaam', 'figTik']);
   if (item.key.startsWith('l:')) {
     if (!seen) return 'listIntro';
     const opts = ['listMissing', 'listIntruder'];
@@ -415,13 +417,84 @@ function conceptExplain(c) {
   return `<div class="def"><b>${esc(c.t)}</b> <span class="tiny">${esc(c.e)}</span><br>${esc(c.o)}</div><button class="btn ghost small" style="margin-top:8px;padding:6px 10px" data-open="${c.id}">📖 Lees de toelichting</button>`;
 }
 
+/* ---------- schema's ---------- */
+/** hide: alle namen weg; ask: index van het gevraagde deel; mark: begrip dat extra opvalt; tap: punten zijn knoppen */
+function figSVG(f, { hide = false, ask = -1, mark = '', tap = false } = {}) {
+  const lab = f.i.map((l, k) => {
+    const on = mark && l.c === mark, los = l.x !== null;
+    if (hide) {
+      if (tap) return `<g class="punt tik" data-p="${k}" tabindex="0" role="button" aria-label="Punt ${k + 1}"><circle class="raak" cx="${l.px}" cy="${l.py}" r="14"/><circle class="stip2" cx="${l.px}" cy="${l.py}" r="7"/></g>`;
+      return k === ask ? `<g class="punt vraag"><circle cx="${l.px}" cy="${l.py}" r="12"/><text x="${l.px}" y="${l.py + 5}">?</text></g>` : '';
+    }
+    if (!los) return `<text class="lab ${on ? 'aan' : ''}" x="${l.px}" y="${l.py + 4}">${esc(l.t)}</text>`;
+    const y2 = l.y < l.py ? l.y + 4 : l.y - 11;
+    return `<g class="${on ? 'aan' : ''}"><path class="wijs" d="M${l.x} ${y2}L${l.px} ${l.py}"/><circle class="wijsp" cx="${l.px}" cy="${l.py}" r="2.6"/><text class="lab" x="${l.x}" y="${l.y}">${esc(l.t)}</text></g>`;
+  }).join('');
+  return `<svg class="schema" viewBox="0 0 360 ${f.h}" role="${tap ? 'group' : 'img'}" aria-label="${esc(f.t)}">${f.svg}${lab}</svg>`;
+}
+const figLegend = (f, mark) => `<dl class="legenda">${f.i.map((l) => `<div class="${mark && l.c === mark ? 'aan' : ''}"><dt>${esc(l.t)}</dt><dd>${esc(l.u)}</dd></div>`).join('')}</dl>`;
+const figNote = (f) => (f.n ? `<p class="tiny">${esc(f.n)}</p>` : '');
+/** schema bij een begrip: eerst waar het de hoofdrol heeft, anders waar het in voorkomt */
+const figsVoor = (c) => FIGS.filter((f) => f.c === c.id || f.i.some((l) => l.c === c.id)).sort((a, b) => (b.c === c.id) - (a.c === c.id)).slice(0, 2);
+const figBij = (c, n = 1) => figsVoor(c).slice(0, n).map((f) => `<figure class="fig">${figSVG(f, { mark: f.c === c.id ? '' : c.id })}<figcaption class="tiny">${esc(f.t)}</figcaption></figure>`).join('');
+
+/** Vier delen van één schema na elkaar; wat aan de beurt is schuift elke keer door. */
+function figOefening(host, f, done, tap) {
+  const n = Math.min(4, f.i.length), start = S.fig[f.id] || 0;
+  const vragen = shuffle(Array.from({ length: n }, (_, k) => (start + k) % f.i.length));
+  S.fig[f.id] = (start + n) % f.i.length; save();
+  let r = 0, fout = [];
+  const kop = () => `<div class="ex-type">${domChip(f.d)}${typeChip(tap ? 'Wijs het onderdeel aan' : 'Benoem het onderdeel')}<span class="tiny vakken">${r + 1}/${n}</span></div><h3>${esc(f.t)}</h3>`;
+  const klaar = () => {
+    host.innerHTML = `${kop().replace(`${r + 1}/${n}`, '')}${figSVG(f)}${figNote(f)}`;
+    const e = fout.length;
+    done({ ok: e <= 1, q: e === 0 ? 2 : e === 1 ? 1 : 0, el: host, after: `<p>${n - e} van de ${n} goed.</p>${e ? `<p class="small">Nog eens bekijken:</p><ul class="small">${fout.map((l) => `<li><b>${esc(l.t)}</b>: ${esc(l.u)}</li>`).join('')}</ul>` : ''}` });
+  };
+  const ronde = () => {
+    if (r >= n) { r = n - 1; return klaar(); }
+    const k = vragen[r], l = f.i[k];
+    let beantwoord = false;
+    const opts = tap ? [] : shuffle([k, ...sample(f.i.map((_, j) => j).filter((j) => j !== k), 3)]);
+    host.innerHTML = tap
+      ? `${kop()}<p class="prompt">Tik op: <b>${esc(l.t)}</b></p>${figSVG(f, { hide: true, tap: true })}<div class="fig-fb"></div>`
+      : `${kop()}${figSVG(f, { hide: true, ask: k })}<p class="prompt">${esc(f.q || 'Welk onderdeel staat bij het vraagteken?')}</p><div class="options kort">${opts.map((j, i) => `<button class="opt" data-j="${j}"><kbd>${i + 1}</kbd><span>${esc(f.i[j].t)}</span></button>`).join('')}</div><div class="fig-fb"></div>`;
+    const kies = (j) => {
+      if (beantwoord) return; beantwoord = true;
+      const ok = j === k;
+      if (!ok) fout.push(l);
+      beep(ok);
+      $$('.opt', host).forEach((b) => { b.disabled = true; b.classList.add(+b.dataset.j === k ? 'right' : +b.dataset.j === j ? 'wrong' : 'dim'); });
+      $$('.tik', host).forEach((b) => { if (+b.dataset.p === k) b.classList.add('goed'); else if (+b.dataset.p === j) b.classList.add('mis'); });
+      const fb = $('.fig-fb', host);
+      fb.innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><p><b>${ok ? '✅' : '💡'} ${esc(l.t)}</b>: ${esc(l.u)}</p>${ok || !tap ? '' : `<p class="small">Jij tikte op: ${esc(f.i[j].t)}.</p>`}</div><div class="next-bar"><button class="btn primary big" type="button">${r + 1 < n ? 'Volgende' : 'Bekijk het hele schema'} →</button></div>`;
+      const b = $('.btn', fb); b.focus({ preventScroll: true }); fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      let door = false;
+      const verder = () => { if (door) return; door = true; keyHandler = null; r++; ronde(); if (r < n) host.scrollIntoView({ block: 'nearest' }); };
+      b.addEventListener('click', verder);
+      keyHandler = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); verder(); } };
+    };
+    $$('.opt', host).forEach((b) => b.addEventListener('click', () => kies(+b.dataset.j)));
+    $$('.tik', host).forEach((b) => { b.addEventListener('click', () => kies(+b.dataset.p)); b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); kies(+b.dataset.p); } }); });
+    keyHandler = tap ? null : (e) => { const i = +e.key; if (i >= 1 && i <= opts.length) kies(opts[i - 1]); };
+  };
+  ronde();
+}
+
 const EX = {
+  figIntro(host, f, done) {
+    host.innerHTML = `<div class="ex-type">${domChip(f.d)}${typeChip('Nieuw schema')}${vakChips(f)}</div><h2 class="serif">${esc(f.t)}</h2>${figSVG(f)}${figNote(f)}${figLegend(f)}
+      <p class="tiny">💡 Tip: teken het schema straks één keer na uit je hoofd. Dat werkt beter dan er lang naar kijken.</p>`;
+    done({ ok: true, q: 1, intro: true, label: 'Bekeken, verder' });
+  },
+  figNaam(host, f, done) { figOefening(host, f, done, false); },
+  figTik(host, f, done) { figOefening(host, f, done, true); },
+
   intro(host, c, done) {
     const first = c.x.map(fmtPara).join('');
     if (showExtra(c)) { S.extra[c.id] = 1; save(); }
     host.innerHTML = `<div class="ex-type">${domChip(c.d)}${typeChip('Nieuw begrip')}${vakChips(c)}</div>
       <h2 class="prompt serif" style="font-size:1.6rem;margin-bottom:2px">${esc(c.t)}</h2><p class="eng">${esc(c.e)}</p>
-      <div class="detail" style="--h:${DOMAINS[c.d].h}"><p class="oms">${esc(c.o)}</p>${first}${showExtra(c) ? extraHTML(c) : ''}</div>
+      <div class="detail" style="--h:${DOMAINS[c.d].h}"><p class="oms">${esc(c.o)}</p>${figBij(c)}${first}${showExtra(c) ? extraHTML(c) : ''}</div>
       <p class="tiny" style="margin-top:12px">💡 Tip: bedenk zelf een voorbeeld of een tekeningetje bij dit begrip. Straks vragen we het je terug.</p>`;
     done({ ok: true, q: 1, intro: true, label: 'Begrepen, verder' });
   },
@@ -873,6 +946,7 @@ const ROUTES = {
   speed() { speedMode(); },
   lists() { listsMode(); },
   calc() { calcMode(); },
+  figs() { figsMode(); },
   library(q) { library(q); },
   progress() { progress(); },
   settings() { settings(); },
@@ -941,6 +1015,7 @@ const MODES = [
   { id: 'flash', ico: '🃏', h: 210, t: 'Flashcards', d: 'Draai de kaart, beoordeel jezelf. Ook omgekeerd.' },
   { id: 'quiz', ico: '❓', h: 140, t: 'Quiz', d: 'Meerkeuze, waar/niet waar en gatenteksten.' },
   { id: 'lists', ico: '📋', h: 42, t: 'Rijtjes & stappenplannen', d: 'Fasen, indelingen en modellen: aanvullen, ordenen, opnoemen.' },
+  { id: 'figs', ico: '🖼️', h: 2, t: 'Benoem het onderdeel', d: 'Schema’s van cellen, membranen en processen: benoem of wijs aan.' },
   { id: 'calc', ico: '🧮', h: 80, t: 'Rekenen', d: 'Halfreacties, ATP-opbrengst, D-waarde, generatietijd en meer.' },
   { id: 'match', ico: '🧲', h: 330, t: 'Koppelspel', d: 'Koppel zo snel mogelijk begrip en uitleg.' },
   { id: 'speed', ico: '⚡', h: 268, t: 'Snelronde', d: '60 seconden: waar of niet waar? Haal je record.' },
@@ -961,6 +1036,7 @@ function bindModes() {
     if (m === 'lists') go('lists');
     if (m === 'match') go('match');
     if (m === 'calc') go('calc');
+    if (m === 'figs') go('figs');
     if (m === 'speed') go('speed');
     if (m === 'quiz') {
       const items = sample([...prefer(concepts), ...FACTS.filter(inS)], 12);
@@ -1027,7 +1103,7 @@ function flashcards(sc) {
       <div class="row" style="justify-content:space-between;margin-bottom:10px">${domChip(c.d)}<label class="small row" style="gap:6px"><input type="checkbox" id="rev" ${reverse ? 'checked' : ''}> Omgekeerd</label></div>
       <div class="flash" id="fc" style="--h:${DOMAINS[c.d].h}"><div class="flash-inner">
         <div class="face front" id="front">${front}<p class="tiny" style="margin-top:14px">Tik of druk op spatie om te draaien</p></div>
-        <div class="face back detail"><div class="eyebrow">${esc(c.t)} · ${esc(c.e)}</div><p class="oms" style="margin-top:8px">${esc(c.o)}</p>${c.x[0] ? fmtPara(trunc(c.x[0], 420)) : ''}${showExtra(c) ? extraHTML(c) : ''}<button class="btn ghost small" data-open="${c.id}">📖 Alles lezen</button></div>
+        <div class="face back detail"><div class="eyebrow">${esc(c.t)} · ${esc(c.e)}</div><p class="oms" style="margin-top:8px">${esc(c.o)}</p>${figBij(c)}${c.x[0] ? fmtPara(trunc(c.x[0], 420)) : ''}${showExtra(c) ? extraHTML(c) : ''}<button class="btn ghost small" data-open="${c.id}">📖 Alles lezen</button></div>
       </div></div>
       <div class="rate" id="rate" style="visibility:hidden"><button class="btn r0" data-q="0">Opnieuw<small>&lt;1 dag</small></button><button class="btn r1" data-q="1">Moeilijk<small>1 dag</small></button><button class="btn r2" data-q="2">Goed<small>${INTERVALS[Math.min(8, card(c.key).box + 1)]} d</small></button><button class="btn r3" data-q="3">Makkelijk<small>${INTERVALS[Math.min(8, card(c.key).box + 2)]} d</small></button></div>`;
     const flip = () => { $('#fc').classList.add('flipped'); $('#rate').style.visibility = 'visible'; };
@@ -1064,6 +1140,18 @@ function listsMode() {
     types.push('listRecall');
     startSession(types.map((t) => ({ key: l.key, type: t })), l.t);
   }));
+}
+
+/* ---------- schema's ---------- */
+function figsMode() {
+  const fs = FIGS.filter(scopeTest(null));
+  view().innerHTML = `<h1>Benoem het onderdeel</h1>${vakHTML()}
+    ${fs.length ? `<p class="muted">Kies een schema, of oefen een mix. Eerst kijken, daarna zelf benoemen en aanwijzen.</p>
+    <button class="btn primary big block" id="mix">▶ Mix van ${Math.min(5, fs.length)} schema${fs.length > 1 ? '’s' : ''}</button>
+    <div class="figlijst">${fs.map((f) => `<button class="card figkaart" data-f="${f.id}">${figSVG(f, { hide: true })}<span class="row"><b>${esc(f.t)}</b><span class="dot ${status(f.key)}"></span></span>${vakChips(f)}</button>`).join('')}</div>` : '<p class="empty">Bij deze selectie horen geen schema’s.</p>'}`;
+  bindVak(() => go('figs'));
+  $('#mix')?.addEventListener('click', () => startSession(sample(fs, 5).map((f) => ({ key: f.key, type: 'auto' })), 'Schema’s'));
+  $$('[data-f]').forEach((b) => b.addEventListener('click', () => { const f = FIGS.find((x) => x.id === b.dataset.f); startSession(['figIntro', 'figNaam', 'figTik'].map((t) => ({ key: f.key, type: t })), f.t); }));
 }
 
 /* ---------- koppelspel ---------- */
@@ -1199,6 +1287,7 @@ function showConcept(id, highlight) {
     <div class="row"><span class="chip">${D.ico} ${esc(D.name)}</span><span class="tiny">${esc(c.s)}</span>${vakChips(c)}</div>
     <h2 id="modal-title" style="margin-top:12px;margin-bottom:2px">${esc(c.t)}</h2><p class="eng">${esc(c.e)}</p>
     <p class="oms">${esc(c.o)}</p>
+    ${figBij(c, 2)}
     ${body}
     ${c.m ? extraHTML(c) : ''}
     <p class="tiny">Hoort bij: ${c.g.map((g) => `${VAKKEN[G_ID[g].vak].name} ${G_ID[g].k} (${esc(G_ID[g].b)})`).join(' · ')}</p>
@@ -1215,6 +1304,7 @@ function showConcept(id, highlight) {
     if (c.z.length) steps.push({ key: c.key, type: 'related' });
     if (typable(c)) steps.push({ key: c.key, type: 'typeTerm' });
     lists.forEach((l) => steps.push({ key: l.key, type: 'auto' }));
+    FIGS.filter((f) => f.c === c.id).forEach((f) => steps.push({ key: f.key, type: 'figNaam' }));
     startSession(steps, c.t);
   });
   $('#modal').scrollTop = 0; $('.modal-card').scrollTop = 0;
@@ -1377,7 +1467,7 @@ function settings() {
       <div class="row"><button class="btn" id="exp">⬇️ Exporteer voortgang</button><label class="btn" style="cursor:pointer">⬆️ Importeer<input type="file" id="imp" accept="application/json" hidden></label></div>
       <button class="btn ghost" id="reset" style="color:var(--bad)">Alles wissen en opnieuw beginnen</button>
     </div>
-    <p class="tiny" style="margin-top:16px">Lesstof in eigen woorden, op basis van Campbell (Biology: A Global Approach, 12e), Brock (16e) en de powerpoints van ICB. ${CONCEPTS.length} begrippen · ${LISTS.length} rijtjes · ${FACTS.length} kennisvragen.</p>`;
+    <p class="tiny" style="margin-top:16px">Lesstof in eigen woorden, op basis van Campbell (Biology: A Global Approach, 12e), Brock (16e) en de powerpoints van ICB. ${CONCEPTS.length} begrippen · ${LISTS.length} rijtjes · ${FIGS.length} schema’s · ${FACTS.length} kennisvragen.</p>`;
   const bind = (id, fn) => $(id).addEventListener('change', (e) => { fn(e.target); save(); applyTheme(); toast('Opgeslagen'); });
   bind('#s-len', (t) => (st.len = +t.value));
   bind('#s-new', (t) => (st.newPer = +t.value));

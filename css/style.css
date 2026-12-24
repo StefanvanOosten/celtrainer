@@ -339,3 +339,44 @@ textarea.input { min-height: 140px; resize: vertical; line-height: 1.5; }
 .calc-f { display: grid; grid-template-columns: 1fr 120px; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
 .calc-f input { width: 100%; min-width: 0; text-align: right; }
 .settings input[type="date"] { background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+
+/* ---------- schema's ---------- */
+.schema { display: block; width: 100%; max-width: 520px; height: auto; margin: 10px auto; font-family: var(--font); }
+.schema .a { fill: hsl(var(--h) 60% var(--lum-soft)); stroke: hsl(var(--h) 50% var(--lum)); stroke-width: 1.6; }
+.schema .k { fill: var(--card); stroke: hsl(var(--h) 60% var(--lum)); stroke-width: 2; }
+.schema .b { fill: hsl(var(--h) 55% 56%); }
+.schema .w { fill: var(--card); }
+.schema .wl { fill: var(--card); stroke: hsl(var(--h) 50% var(--lum)); stroke-width: 1.6; }
+.schema .l, .schema .dik, .schema .dun { fill: none; stroke: hsl(var(--h) 55% var(--lum)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.schema .dik { stroke-width: 3.6; }
+.schema .dun { stroke-width: 1; opacity: .75; }
+.schema .as { fill: none; stroke: var(--ink-2); stroke-width: 1.6; }
+.schema .stip { fill: none; stroke: var(--ink-3); stroke-width: 1.2; stroke-dasharray: 4 4; }
+.schema text { text-anchor: middle; }
+.schema .t { font-size: 10px; fill: var(--ink-2); }
+.schema .t.vet { font-weight: 800; font-size: 11px; fill: var(--ink); }
+.schema .t.links { text-anchor: start; }
+.schema .lab { font-size: 11.5px; font-weight: 800; fill: var(--ink); }
+.schema .wijs { stroke: var(--ink); stroke-width: 1; fill: none; }
+.schema .wijsp { fill: var(--ink); stroke: var(--card); stroke-width: 1; }
+.schema .aan .lab, .schema .lab.aan { fill: var(--accent); text-decoration: underline; }
+.schema .aan .wijs { stroke: var(--accent); stroke-width: 2; }
+.schema .aan .wijsp { fill: var(--accent); }
+.schema .vraag circle { fill: var(--accent); stroke: var(--card); stroke-width: 2.5; }
+.schema .vraag text { fill: var(--accent-ink); font-weight: 800; font-size: 15px; }
+.schema .tik { cursor: pointer; outline: none; }
+.schema .raak { fill: transparent; }
+.schema .stip2 { fill: var(--accent); stroke: var(--card); stroke-width: 2.5; }
+.schema .tik:focus-visible .raak { stroke: var(--accent); stroke-width: 2; }
+.schema .tik.goed .stip2 { fill: var(--good); r: 11px; }
+.schema .tik.mis .stip2 { fill: var(--bad); }
+.fig { margin: 8px 0 14px; }
+.fig figcaption { text-align: center; }
+.legenda { margin: 10px 0; display: grid; gap: 6px; font-size: .92rem; }
+.legenda dt { font-weight: 800; display: inline; }
+.legenda dt::after { content: ": "; }
+.legenda dd { display: inline; margin: 0; }
+.options.kort { grid-template-columns: 1fr 1fr; }
+.figlijst { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 16px; }
+.figkaart { text-align: left; width: 100%; }
+.figkaart .row { justify-content: space-between; flex-wrap: nowrap; }
