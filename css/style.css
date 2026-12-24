@@ -376,7 +376,9 @@ textarea.input { min-height: 140px; resize: vertical; line-height: 1.5; }
 .legenda dt { font-weight: 800; display: inline; }
 .legenda dt::after { content: ": "; }
 .legenda dd { display: inline; margin: 0; }
-.options.kort { grid-template-columns: 1fr 1fr; }
+.options.kort { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.options.kort .opt span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .options.kort { gap: 8px; } .options.kort .opt { padding: 12px 8px; font-size: .88rem; justify-content: center; text-align: center; } .options.kort kbd { display: none; } }
 .figlijst { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 16px; }
 .figkaart { text-align: left; width: 100%; }
 .figkaart .row { justify-content: space-between; flex-wrap: nowrap; }
